@@ -22,6 +22,13 @@ pub fn run(deps: &Deps, out: &mut dyn Write) -> i32 {
         Some(o) => {
             let _ = writeln!(out, "endpoint: {o} (from {})", src("endpoint"));
         }
+        None if matches!(cfg.sources.get("endpoint"), Some(s) if *s != config::Source::Default) => {
+            let _ = writeln!(
+                out,
+                "endpoint: set but ignored: must be https:// (or http:// to localhost) (from {})",
+                src("endpoint")
+            );
+        }
         None => {
             let _ = writeln!(out, "endpoint: none (from {})", src("endpoint"));
         }

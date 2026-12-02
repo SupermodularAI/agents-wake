@@ -124,6 +124,21 @@ fn check_without_endpoint_or_when_disabled_does_not_send() {
 }
 
 #[test]
+fn check_says_why_a_rejected_endpoint_is_ignored() {
+    let t = FakeTransport::new(Ok(()));
+    let (code, out) = check(&[("WAKE_OTLP_ENDPOINT", "http://o.example.com")], &t);
+    assert_eq!(code, 1);
+    assert!(
+        out.contains(
+            "endpoint: set but ignored: must be https:// (or http:// to localhost) (from env)"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("o.example.com"), "{out}");
+    assert!(t.calls.borrow().is_empty());
+}
+
+#[test]
 fn check_reports_basic_auth_from_keys_without_leaking() {
     let t = FakeTransport::new(Ok(()));
     let (_, out) = check(
