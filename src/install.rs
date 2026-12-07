@@ -87,21 +87,66 @@ impl Prompter for TerminalPrompter {
         let mut err = io::stderr();
         let _ = write!(err, "{q}: ");
         let _ = err.flush();
-        let stty = |arg: &str| {
-            let _ = std::process::Command::new("stty").arg(arg).status();
-        };
-        if secret {
-            stty("-echo");
-        }
+        let echo_off = secret.then(EchoOff::new).flatten();
         let mut line = String::new();
         let read = io::stdin().read_line(&mut line);
         if secret {
-            stty("echo");
+            drop(echo_off);
             let _ = writeln!(err);
         }
         match read {
             Ok(0) | Err(_) => None,
             Ok(_) => Some(line.trim().to_string()),
+        }
+    }
+}
+
+/// The terminal state before echo was turned off, for the signal handler to put back.
+static SAVED_TERMIOS: std::sync::OnceLock<libc::termios> = std::sync::OnceLock::new();
+
+extern "C" fn restore_termios_and_exit(sig: libc::c_int) {
+    // Only async-signal-safe calls here: tcsetattr and _exit.
+    if let Some(t) = SAVED_TERMIOS.get() {
+        unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, t) };
+    }
+    unsafe { libc::_exit(128 + sig) };
+}
+
+/// Echo off on stdin until dropped. Ctrl-C or SIGTERM also restores it: their default action ends the
+/// process without running destructors, which would leave the user's terminal with echo off.
+struct EchoOff {
+    saved: libc::termios,
+    prev_int: libc::sighandler_t,
+    prev_term: libc::sighandler_t,
+}
+
+impl EchoOff {
+    fn new() -> Option<Self> {
+        let mut saved: libc::termios = unsafe { std::mem::zeroed() };
+        if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut saved) } != 0 {
+            return None;
+        }
+        SAVED_TERMIOS.get_or_init(|| saved);
+        let handler = restore_termios_and_exit as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        let prev_int = unsafe { libc::signal(libc::SIGINT, handler) };
+        let prev_term = unsafe { libc::signal(libc::SIGTERM, handler) };
+        let mut quiet = saved;
+        quiet.c_lflag &= !libc::ECHO;
+        unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &quiet) };
+        Some(Self {
+            saved,
+            prev_int,
+            prev_term,
+        })
+    }
+}
+
+impl Drop for EchoOff {
+    fn drop(&mut self) {
+        unsafe {
+            libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.saved);
+            libc::signal(libc::SIGINT, self.prev_int);
+            libc::signal(libc::SIGTERM, self.prev_term);
         }
     }
 }
