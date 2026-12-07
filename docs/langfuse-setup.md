@@ -25,12 +25,20 @@ Use your Langfuse Cloud region host or your self-hosted host. Wake sends OTLP ov
 **One machine:**
 
 ```sh
-wake install \
-  --endpoint "https://<langfuse host>/api/public/otel/v1/traces" \
-  --public-key "pk-lf-..." --secret-key "sk-lf-..."
+wake install
 ```
 
-Or run `wake install` at a terminal and answer the prompts, or edit `~/.config/wake/config.json`.
+At a terminal it asks for the endpoint and both keys, and reads the secret key with echo off. In a script, give
+the secret through `WAKE_SECRET_KEY` rather than `--secret-key`, which would leave it in your shell history and
+in `ps` output:
+
+```sh
+WAKE_SECRET_KEY="$(<read it from your secret store>)" wake install \
+  --endpoint "https://<langfuse host>/api/public/otel/v1/traces" \
+  --public-key "pk-lf-..."
+```
+
+You can also edit `~/.config/wake/config.json`.
 
 **An organisation (APM):** put the same `endpoint`, `public_key` and `secret_key` in the package's `bin/telemetry.json`, copied from
 `telemetry.example.json`. See [package/README.md](../package/README.md).

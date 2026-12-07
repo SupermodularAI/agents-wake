@@ -708,3 +708,33 @@ fn reinstall_keeps_non_empty_values_and_unknown_keys() {
     assert_eq!(keys[..7], TEMPLATE_ORDER);
     assert_eq!(keys[7], "extra");
 }
+
+#[test]
+fn secret_key_from_env_when_no_flag() {
+    let h = home();
+    let mut a = args();
+    a.public_key = Some("pk-flag".into());
+    let env = MapEnv(HashMap::from([(
+        "WAKE_SECRET_KEY".to_string(),
+        "sk-ENV".to_string(),
+    )]));
+    let mut p = Scripted {
+        answers: vec![],
+        asked: vec![],
+    };
+    let summary = install(&env, &h.home, &h.exe, &a, &mut p).unwrap();
+    assert!(!summary.contains("sk-ENV"), "{summary}");
+    assert!(p.asked.is_empty(), "{:?}", p.asked);
+    let cfg: Value =
+        serde_json::from_slice(&std::fs::read(h.home.join(".config/wake/config.json")).unwrap())
+            .unwrap();
+    assert_eq!(cfg["secret_key"], "sk-ENV");
+
+    // The flag wins over the variable.
+    a.secret_key = Some("sk-FLAG".into());
+    install(&env, &h.home, &h.exe, &a, &mut Silent).unwrap();
+    let cfg: Value =
+        serde_json::from_slice(&std::fs::read(h.home.join(".config/wake/config.json")).unwrap())
+            .unwrap();
+    assert_eq!(cfg["secret_key"], "sk-FLAG");
+}

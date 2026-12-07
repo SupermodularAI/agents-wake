@@ -55,8 +55,9 @@ release, verifies its SHA-256 against `checksums.txt`, and puts it in `~/.local/
 `wake install` writes the complete config to `~/.config/wake/config.json` (or
 `$XDG_CONFIG_HOME/wake/config.json` when that is set) with mode 0600, and adds its three hooks
 (`SessionStart`, `Stop`, `SessionEnd`) to `~/.claude/settings.json`. At a terminal it asks for the endpoint,
-public key and secret key; otherwise pass `--endpoint URL`, `--public-key K` and `--secret-key K`, or fill them in
-by hand afterwards (see Configuration). It never overwrites a value you already set, and it refuses to touch a
+public key and secret key, and reads the secret with echo off. In a script, pass `--endpoint URL` and
+`--public-key K` and put the secret in `WAKE_SECRET_KEY`, or fill them in by hand afterwards (see
+Configuration). `--secret-key K` also works, but it leaves the secret in your shell history and in `ps` output. It never overwrites a value you already set, and it refuses to touch a
 `settings.json` that is not plain JSON. Re-run it any time.
 
 ### Organisation path (APM)

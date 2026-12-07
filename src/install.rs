@@ -20,6 +20,7 @@ const EVENTS: [(&str, &str); 3] = [
     ("SessionEnd", "session-end"),
 ];
 
+#[derive(Clone)]
 pub struct InstallArgs {
     pub endpoint: Option<String>,
     pub public_key: Option<String>,
@@ -531,6 +532,19 @@ pub fn install(
     }
     let mut settings = load_settings(home)?;
     let cfg_path = config::user_config_path(env, home);
+    // `WAKE_SECRET_KEY` stands in for `--secret-key`, so a script can pass the secret without it
+    // landing in shell history or `ps` output.
+    let env_secret;
+    let args = match (&args.secret_key, env.var("WAKE_SECRET_KEY")) {
+        (None, Some(sk)) if !sk.is_empty() => {
+            env_secret = InstallArgs {
+                secret_key: Some(sk),
+                ..args.clone()
+            };
+            &env_secret
+        }
+        _ => args,
+    };
     let cfg = apply_args(load_config(&cfg_path)?, args, prompt);
 
     let replaced = remove_wake_groups(&mut settings.root, exe, false);

@@ -29,7 +29,8 @@ called out under Changed.
   `gen_ai.operation.name=invoke_agent` and `gen_ai.agent.name`; MCP tools carry
   `gen_ai.operation.name=execute_tool` and `gen_ai.tool.name`.
 - `wake install` / `wake uninstall [--purge]` manage the Claude Code hooks and the user config; `wake check`
-  prints the resolved config and sends a test event.
+  prints the resolved config and sends a test event. `wake install` reads the secret key from `WAKE_SECRET_KEY`
+  when `--secret-key` is not given, so scripts need not put it on the command line.
 - GitHub Releases for macOS and Linux on arm64 and x86_64 (static musl on Linux), with `checksums.txt`,
   and an `install.sh` that verifies them.
 - `package/`, an APM package template for organisations, and `docs/langfuse-setup.md`.
