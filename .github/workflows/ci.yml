@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # release.yml runs this as its gate, so a tag only ships a commit that passes it.
+  workflow_call:
 
 permissions:
   contents: read

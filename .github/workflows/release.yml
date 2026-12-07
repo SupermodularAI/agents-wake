@@ -31,9 +31,14 @@ jobs:
           fi
           echo "tag ${TAG} matches Cargo.toml version ${crate}"
 
+  # fmt, clippy, the tests, the perf budget and the size limit, on the tagged commit.
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
   build:
     name: build (${{ matrix.asset }})
-    needs: version
+    needs: [version, ci]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: true
@@ -112,3 +117,6 @@ jobs:
             dist/wake-linux-x64
             dist/checksums.txt
           generate_release_notes: true
+          # A tag with a suffix (v1.0.0-rc.1) is a prerelease, so it never becomes `latest`,
+          # which is what install.sh downloads.
+          prerelease: ${{ contains(github.ref_name, '-') }}
