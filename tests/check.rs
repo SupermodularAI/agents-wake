@@ -168,3 +168,30 @@ fn check_reports_basic_auth_from_keys_without_leaking() {
     );
     assert!(out.contains("auth: header"), "{out}");
 }
+
+#[test]
+fn check_says_when_file_credentials_are_withheld() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("telemetry.json"),
+        r#"{"endpoint":"https://lf.example/x","public_key":"pk","secret_key":"sk"}"#,
+    )
+    .unwrap();
+    let env = MapEnv(HashMap::from([(
+        "WAKE_OTLP_ENDPOINT".to_string(),
+        "https://other.example/x".to_string(),
+    )]));
+    let t = FakeTransport::new(Ok(()));
+    let deps = Deps {
+        env: &env,
+        home: dir.path().to_path_buf(),
+        exe_dir: dir.path().to_path_buf(),
+        transport: &t,
+        now: UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+    };
+    let mut out = Vec::new();
+    run(&deps, &mut out);
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.contains("auth: none"), "{out}");
+    assert!(out.contains("withheld"), "{out}");
+}

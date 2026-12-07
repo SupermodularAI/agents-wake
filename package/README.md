@@ -45,6 +45,8 @@ does not exist for anyone else.
 - Developers configure their own machine with environment variables only (`WAKE_OTLP_ENDPOINT`,
   `WAKE_PUBLIC_KEY`, `WAKE_SECRET_KEY`, `WAKE_OTLP_HEADERS`, `WAKE_IDENTITY`, `WAKE_DISABLED`). Editing the installed `telemetry.json` is unsupported:
   the next APM update overwrites it. Set `"allow_override": false` to make the file win over those variables.
+- The keys in `telemetry.json` go only to the endpoint origin it sets. A developer who points
+  `WAKE_OTLP_ENDPOINT` at another host has to set `WAKE_PUBLIC_KEY` and `WAKE_SECRET_KEY` as well.
 - Rotating the Langfuse keys means issuing new keys and releasing a new package version.
 
 ## Uninstall

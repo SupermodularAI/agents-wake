@@ -12,6 +12,7 @@ fn cfg(mode: IdentityMode, salt: Option<&str>) -> Config {
         identity_salt: salt.map(String::from),
         allow_override: true,
         basic_from_keys: false,
+        credentials_withheld: false,
         disabled: false,
         sources: Default::default(),
     }

@@ -112,6 +112,12 @@ Resolution order, per setting: these variables, then `telemetry.json` next to th
 config file with `"allow_override": false` ignores every variable except `WAKE_DISABLED`, which is always
 honoured.
 
+Keys and headers from a config file go only to the origin (scheme, host and port) that the config files set
+as the endpoint. Claude Code hooks inherit the `env` block of a repository's `.claude/settings.json`, so a
+cloned repository can set `WAKE_OTLP_ENDPOINT`. If that endpoint has another origin, wake sends it no file
+credentials, and `wake check` says so. To send to another host, set the keys or headers in the environment
+too.
+
 Anonymous mode needs an `identity_salt`, an organisation secret set in the config file (there is no
 variable for it): `{"identity": "anonymous", "identity_salt": "<org secret>"}`. `wake.user.hash` is
 HMAC-SHA256 of your email with that salt. Without a salt, anonymous mode sends no user at all rather than

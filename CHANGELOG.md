@@ -17,6 +17,9 @@ called out under Changed.
   other harnesses yet, and `scan`, `doctor`, `report` and the project consent table are gone. Breaking.
 - Configuration is `WAKE_OTLP_ENDPOINT`, `WAKE_OTLP_HEADERS`, `WAKE_IDENTITY` and `WAKE_DISABLED`, a
   `telemetry.json` next to the binary, or `~/.config/wake/config.json`. `OTEL_EXPORTER_OTLP_*` are ignored.
+- Keys and headers from `telemetry.json` or `config.json` are sent only to the endpoint origin those files
+  set. A `WAKE_OTLP_ENDPOINT` on another origin, which a cloned repository's `.claude/settings.json` can set,
+  gets no file credentials.
 
 ### Added
 

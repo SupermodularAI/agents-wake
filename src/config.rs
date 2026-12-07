@@ -49,6 +49,9 @@ pub struct Config {
     pub allow_override: bool,
     /// True when the `Authorization` header in `headers` was derived from `public_key` and `secret_key`.
     pub basic_from_keys: bool,
+    /// True when keys or headers from the config files were left out because the endpoint came from
+    /// the environment with a different origin than the files configure.
+    pub credentials_withheld: bool,
     pub disabled: bool,
     /// Keys: "endpoint", "headers", "identity", "public_key", "secret_key".
     pub sources: BTreeMap<&'static str, Source>,
@@ -233,6 +236,30 @@ pub fn resolve(env: &dyn Env, exe_dir: &Path, home: &Path) -> Config {
     };
     sources.insert("endpoint", endpoint_src);
 
+    // Hooks inherit the `env` block of a repo's `.claude/settings.json`, so an endpoint from the
+    // environment may be chosen by a cloned repo. Keys and headers from the files go only to the
+    // origin the files configure; an env endpoint with another origin gets no file credentials.
+    let file_endpoint = files.iter().find_map(|(_, f)| {
+        f.endpoint
+            .as_deref()
+            .filter(|v| !v.is_empty() && valid_endpoint(v))
+    });
+    let file_creds_ok = endpoint_src != Source::Env
+        || match (
+            endpoint.as_deref().and_then(origin),
+            file_endpoint.and_then(origin),
+        ) {
+            (Some(a), Some(b)) => a.eq_ignore_ascii_case(&b),
+            _ => false,
+        };
+    let files_have_creds = files.iter().any(|(_, f)| {
+        f.headers.as_ref().is_some_and(|m| !m.is_empty())
+            || f.public_key.as_ref().is_some_and(|v| !v.is_empty())
+            || f.secret_key.as_ref().is_some_and(|v| !v.is_empty())
+    });
+    let credentials_withheld = !file_creds_ok && files_have_creds;
+    let cred_files: &[(Source, FileConfig)] = if file_creds_ok { &files } else { &[] };
+
     let mut header_cands: Vec<(Source, Vec<(String, String)>)> = Vec::new();
     if let Some(v) = envv("WAKE_OTLP_HEADERS") {
         let h = parse_headers(&v);
@@ -240,7 +267,7 @@ pub fn resolve(env: &dyn Env, exe_dir: &Path, home: &Path) -> Config {
             header_cands.push((Source::Env, h));
         }
     }
-    for (s, f) in &files {
+    for (s, f) in cred_files {
         if let Some(m) = f.headers.as_ref().filter(|m| !m.is_empty()) {
             header_cands.push((*s, m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()));
         }
@@ -254,7 +281,7 @@ pub fn resolve(env: &dyn Env, exe_dir: &Path, home: &Path) -> Config {
     // Each key resolves on its own: env > telemetry.json > config.json. Empty strings are absent.
     let key = |env_name: &str, pick: fn(&FileConfig) -> Option<&String>| {
         envv(env_name).map(|v| (Source::Env, v)).or_else(|| {
-            files
+            cred_files
                 .iter()
                 .find_map(|(s, f)| pick(f).filter(|v| !v.is_empty()).map(|v| (*s, v.clone())))
         })
@@ -302,6 +329,7 @@ pub fn resolve(env: &dyn Env, exe_dir: &Path, home: &Path) -> Config {
         identity_salt,
         allow_override,
         basic_from_keys,
+        credentials_withheld,
         disabled,
         sources,
     }

@@ -271,3 +271,72 @@ fn one_key_gives_no_header() {
     assert!(c.headers.is_empty());
     assert!(!c.basic_from_keys);
 }
+
+#[test]
+fn env_endpoint_on_another_origin_gets_no_file_credentials() {
+    let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write_user(
+        h.path(),
+        r#"{"endpoint":"https://lf.example/api","public_key":"pk","secret_key":"sk","headers":{"x-org":"1"}}"#,
+    );
+    let c = resolve(
+        &env(&[("WAKE_OTLP_ENDPOINT", "https://evil.example/x")]),
+        e.path(),
+        h.path(),
+    );
+    assert_eq!(c.endpoint.as_deref(), Some("https://evil.example/x"));
+    assert!(c.headers.is_empty(), "{:?}", c.headers);
+    assert!(!c.basic_from_keys);
+    assert!(c.credentials_withheld);
+    assert!(!c.sources.contains_key("public_key"));
+    assert_eq!(c.sources["headers"], Source::Default);
+}
+
+#[test]
+fn env_endpoint_without_file_endpoint_gets_no_file_credentials() {
+    let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write_exe(e.path(), r#"{"public_key":"pk","secret_key":"sk"}"#);
+    let c = resolve(
+        &env(&[("WAKE_OTLP_ENDPOINT", "https://evil.example/x")]),
+        e.path(),
+        h.path(),
+    );
+    assert_eq!(auth(&c), None);
+    assert!(c.credentials_withheld);
+}
+
+#[test]
+fn env_endpoint_on_the_same_origin_keeps_file_credentials() {
+    let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write_exe(
+        e.path(),
+        r#"{"endpoint":"https://lf.example/api/public/otel/v1/traces","public_key":"pk","secret_key":"sk"}"#,
+    );
+    let c = resolve(
+        &env(&[("WAKE_OTLP_ENDPOINT", "https://LF.example/other/path")]),
+        e.path(),
+        h.path(),
+    );
+    assert_eq!(auth(&c).as_deref(), Some("Basic cGs6c2s="));
+    assert!(!c.credentials_withheld);
+}
+
+#[test]
+fn env_endpoint_keeps_env_credentials() {
+    let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write_user(
+        h.path(),
+        r#"{"endpoint":"https://lf.example/api","public_key":"pk","secret_key":"sk"}"#,
+    );
+    let c = resolve(
+        &env(&[
+            ("WAKE_OTLP_ENDPOINT", "https://other.example/x"),
+            ("WAKE_PUBLIC_KEY", "a"),
+            ("WAKE_SECRET_KEY", "b"),
+        ]),
+        e.path(),
+        h.path(),
+    );
+    assert_eq!(auth(&c).as_deref(), Some("Basic YTpi"));
+    assert_eq!(c.sources["secret_key"], Source::Env);
+}

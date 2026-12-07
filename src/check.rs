@@ -51,6 +51,12 @@ pub fn run(deps: &Deps, out: &mut dyn Write) -> i32 {
     } else {
         let _ = writeln!(out, "auth: none");
     }
+    if cfg.credentials_withheld {
+        let _ = writeln!(
+            out,
+            "auth: keys and headers from config files withheld: the endpoint from env has a different origin than the files configure"
+        );
+    }
 
     let cwd = std::env::current_dir().unwrap_or_else(|_| deps.home.clone());
     let user = identity::user_id(&cfg, identity::email(&deps.home, &cwd));
