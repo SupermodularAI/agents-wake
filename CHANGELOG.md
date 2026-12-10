@@ -20,6 +20,9 @@ called out under Changed.
 - Keys and headers from `telemetry.json` or `config.json` are sent only to the endpoint origin those files
   set. A `WAKE_OTLP_ENDPOINT` on another origin, which a cloned repository's `.claude/settings.json` can set,
   gets no file credentials.
+- Identity is `anonymous` by default, so spans carry a salted hash of the user's email, not the email.
+  `wake install` creates a random `identity_salt` when there is none. Set `identity: email` or
+  `WAKE_IDENTITY=email` to send the email.
 
 ### Added
 

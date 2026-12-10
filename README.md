@@ -31,7 +31,7 @@ A value that fails the check is dropped, not truncated.
 | `langfuse.trace.name` | the repository, same value as `wake.repo` |
 | `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.tool.name` | OTel GenAI names: `invoke_agent` and the agent for subagents, `execute_tool` and the tool for MCP tools |
 | `session.id`, `wake.session.id` | the Claude Code session |
-| `user.id`, and `wake.user.email` or `wake.user.hash` | your email, or a salted HMAC with `identity: anonymous` |
+| `user.id`, and `wake.user.hash` or `wake.user.email` | a salted HMAC of your email (the default), or the email itself with `identity: email` |
 | `wake.repo` | `host/group/name` of the `origin` remote. Never a local path |
 | `wake.inventory` | on `SessionStart`: the installed skills, agents and plugins as `kind:name@version` |
 
@@ -88,7 +88,7 @@ sends one test event. It exits 0 if the event was delivered. A Langfuse setup wa
 | `WAKE_OTLP_ENDPOINT` | OTLP/HTTP traces URL. Must be `https://`, or `http://` for localhost |
 | `WAKE_PUBLIC_KEY`, `WAKE_SECRET_KEY` | Key pair; wake sends `Authorization: Basic base64(public_key:secret_key)` |
 | `WAKE_OTLP_HEADERS` | Other headers as `k=v,k2=v2` (values may be percent-encoded) |
-| `WAKE_IDENTITY` | `email` (default) or `anonymous` |
+| `WAKE_IDENTITY` | `anonymous` (default) or `email` |
 | `WAKE_DISABLED` | `1` or `true`: send nothing |
 
 `wake install` writes this file, and you only fill in the endpoint and the two keys:
@@ -99,8 +99,8 @@ sends one test event. It exits 0 if the event was delivered. A Langfuse setup wa
   "public_key": "pk-lf-...",
   "secret_key": "sk-lf-...",
   "headers": {},
-  "identity": "email",
-  "identity_salt": "",
+  "identity": "anonymous",
+  "identity_salt": "<random, created by wake install>",
   "allow_override": true
 }
 ```
@@ -119,10 +119,12 @@ cloned repository can set `WAKE_OTLP_ENDPOINT`. If that endpoint has another ori
 credentials, and `wake check` says so. To send to another host, set the keys or headers in the environment
 too.
 
-Anonymous mode needs an `identity_salt`, an organisation secret set in the config file (there is no
-variable for it): `{"identity": "anonymous", "identity_salt": "<org secret>"}`. `wake.user.hash` is
-HMAC-SHA256 of your email with that salt. Without a salt, anonymous mode sends no user at all rather than
-an unsalted hash. `wake install` keeps an `identity_salt` you put in its config file.
+Identity is anonymous by default: `wake.user.hash` is HMAC-SHA256 of your email with the `identity_salt`
+from the config file (there is no variable for it). `wake install` creates a random salt when there is none,
+so each machine gets its own hash. To get the same hash for a person on every machine, set a shared
+organisation secret as `identity_salt` instead; `wake install` keeps a salt you put in its config file.
+Without a salt, anonymous mode sends no user at all rather than an unsalted hash. To send the email itself,
+set `"identity": "email"` or `WAKE_IDENTITY=email`.
 
 If a send fails, the event is queued in `$XDG_STATE_HOME/wake` (default `~/.local/state/wake`) and retried by
 the next `wake emit`. The queue holds at most 1,000 events or 7 days.

@@ -319,7 +319,7 @@ pub fn resolve(env: &dyn Env, exe_dir: &Path, home: &Path) -> Config {
     let (identity_src, identity) = id_cands
         .into_iter()
         .next()
-        .unwrap_or((Source::Default, IdentityMode::Email));
+        .unwrap_or((Source::Default, IdentityMode::Anonymous));
     sources.insert("identity", identity_src);
 
     Config {

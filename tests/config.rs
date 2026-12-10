@@ -82,7 +82,7 @@ fn defaults_when_nothing_set() {
     let c = resolve(&env(&[]), e.path(), h.path());
     assert_eq!(c.endpoint, None);
     assert!(c.headers.is_empty());
-    assert_eq!(c.identity, IdentityMode::Email);
+    assert_eq!(c.identity, IdentityMode::Anonymous);
     assert!(c.allow_override);
     assert!(!c.disabled);
     assert_eq!(c.sources["identity"], Source::Default);

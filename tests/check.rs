@@ -79,7 +79,7 @@ fn check_reports_sources() {
     let t = FakeTransport::new(Ok(()));
     let (_, out) = check(&[("WAKE_OTLP_ENDPOINT", "https://o.example.com")], &t);
     assert!(out.contains("(from env)"), "{out}");
-    assert!(out.contains("identity: email (from default)"), "{out}");
+    assert!(out.contains("identity: anonymous (from default)"), "{out}");
     assert!(out.contains("disabled: no"), "{out}");
 }
 

@@ -485,11 +485,17 @@ fn apply_args(
     let identity = non_empty(args.identity.clone())
         .filter(|i| i == "email" || i == "anonymous")
         .unwrap_or_else(|| match str_of(&old, "identity") {
-            "" => "email".to_string(),
+            "" => "anonymous".to_string(),
             other => other.to_string(),
         });
+    // Anonymous mode without a salt sends no user at all, so a fresh install gets a random one.
+    // An organisation that wants the same hash on every machine sets a shared salt instead.
+    let salt = match str_of(&old, "identity_salt") {
+        "" if identity == "anonymous" => random_salt().unwrap_or_default(),
+        s => s.to_string(),
+    };
     out.insert("identity".into(), Value::String(identity));
-    out.insert("identity_salt".into(), text(None, "identity_salt"));
+    out.insert("identity_salt".into(), Value::String(salt));
     out.insert(
         "allow_override".into(),
         old.get("allow_override")
@@ -501,6 +507,17 @@ fn apply_args(
         out.entry(k).or_insert(v);
     }
     out
+}
+
+/// 32 bytes from `/dev/urandom` as hex; `None` if it cannot be read.
+fn random_salt() -> Option<String> {
+    use std::io::Read;
+    let mut b = [0u8; 32];
+    fs::File::open("/dev/urandom")
+        .ok()?
+        .read_exact(&mut b)
+        .ok()?;
+    Some(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
 fn write_config(path: &Path, cfg: &Map<String, Value>) -> io::Result<()> {
@@ -553,7 +570,7 @@ fn config_summary(cfg: &Map<String, Value>) -> String {
     );
     let identity = Some(str_of(cfg, "identity"))
         .filter(|i| !i.is_empty())
-        .unwrap_or("email (default)");
+        .unwrap_or("anonymous (default)");
     out += &format!("  identity: {identity}\n");
     out
 }

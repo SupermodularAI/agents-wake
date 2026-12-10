@@ -216,7 +216,7 @@ fn append(dst: &Path, fixture_name: &str) {
 
 #[test]
 fn stop_then_end_sends_expected_spans() {
-    let h = H::new();
+    let h = H::with_env(HashMap::from([("WAKE_IDENTITY".into(), "email".into())]));
     let t = FakeTransport::default();
     let tr = h.transcript("skills_multiturn", "s-multi");
     h.run(&t, "session-start", "s-multi", &tr, Some("startup"));
@@ -246,6 +246,22 @@ fn stop_then_end_sends_expected_spans() {
     let st = state::load(&h.state_dir(), "s-multi").unwrap();
     assert!(st.open.is_empty());
     assert_eq!(st.offset, fs::metadata(&tr).unwrap().len());
+}
+
+#[test]
+fn default_identity_sends_no_email() {
+    // Anonymous by default; with no identity_salt configured there is no user at all.
+    let h = H::new();
+    let t = FakeTransport::default();
+    let tr = h.transcript("skills_multiturn", "s-anon");
+    h.run(&t, "session-start", "s-anon", &tr, Some("startup"));
+    h.run(&t, "stop", "s-anon", &tr, None);
+    let spans = t.spans();
+    assert!(!spans.is_empty());
+    for s in &spans {
+        assert_eq!(attr(s, "wake.user.email"), None, "{s:#?}");
+        assert_eq!(attr(s, "user.id"), None, "{s:#?}");
+    }
 }
 
 #[test]
@@ -709,6 +725,7 @@ fn spawn_emit(home: &Path, path_env: &str, hook: &str, payload: &[u8]) -> std::p
         .env("HOME", home)
         .env("PATH", path_env)
         .env("WAKE_OTLP_ENDPOINT", ENDPOINT)
+        .env("WAKE_IDENTITY", "email")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

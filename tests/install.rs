@@ -404,7 +404,12 @@ fn prompts_for_missing_values_with_secret_hidden() {
     assert_eq!(cfg["endpoint"], "https://prompted.example.com");
     assert_eq!(cfg["public_key"], "pk-prompted");
     assert_eq!(cfg["secret_key"], "sk-PROMPTED");
-    assert_eq!(cfg["identity"], "email");
+    assert_eq!(cfg["identity"], "anonymous");
+    let salt = cfg["identity_salt"].as_str().unwrap();
+    assert!(
+        salt.len() == 64 && salt.chars().all(|c| c.is_ascii_hexdigit()),
+        "{salt}"
+    );
 }
 
 #[test]
@@ -643,11 +648,17 @@ fn fresh_install_writes_the_full_template_in_order() {
     let mode = std::fs::metadata(&cfg_path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
     let text = std::fs::read_to_string(&cfg_path).unwrap();
+    let cfg: Value = serde_json::from_str(&text).unwrap();
+    // A fresh install is anonymous with a random 32-byte salt.
+    let salt = cfg["identity_salt"].as_str().unwrap();
+    assert!(
+        salt.len() == 64 && salt.chars().all(|c| c.is_ascii_hexdigit()),
+        "{salt}"
+    );
     assert_eq!(
         text,
-        "{\n  \"endpoint\": \"\",\n  \"public_key\": \"\",\n  \"secret_key\": \"\",\n  \"headers\": {},\n  \"identity\": \"email\",\n  \"identity_salt\": \"\",\n  \"allow_override\": true\n}\n"
+        format!("{{\n  \"endpoint\": \"\",\n  \"public_key\": \"\",\n  \"secret_key\": \"\",\n  \"headers\": {{}},\n  \"identity\": \"anonymous\",\n  \"identity_salt\": \"{salt}\",\n  \"allow_override\": true\n}}\n")
     );
-    let cfg: Value = serde_json::from_str(&text).unwrap();
     let keys: Vec<&String> = cfg.as_object().unwrap().keys().collect();
     assert_eq!(keys, TEMPLATE_ORDER);
     assert!(
