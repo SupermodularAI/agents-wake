@@ -4,6 +4,5 @@
   "secret_key": "sk-lf-...",
   "headers": {},
   "identity": "email",
-  "identity_salt": "",
-  "allow_override": true
+  "identity_salt": ""
 }

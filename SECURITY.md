@@ -136,8 +136,6 @@ config change only. Reports that merely restate this caveat are out of scope.
   developer; Wake's obligation is not to persist or transmit it.
 - **An attacker who is already root, or who can already read the user's home
   directory.** Such an attacker can read the transcripts directly.
-- `allow_override=false` is a policy, not a security control: the developer
-  owns the machine and can always change the environment.
 - Findings from an automated scanner with no demonstrated impact. Please
   include a reproduction.
 
@@ -149,7 +147,13 @@ config change only. Reports that merely restate this caveat are out of scope.
 - **Delivery is bounded.** A run flushes at most 50 queued payloads per POST,
   starts no POST after 5 s, and uses a 2 s per-request timeout. There are no
   retries inside a process and no background daemon.
-- The generic `OTEL_EXPORTER_OTLP_*` variables are deliberately ignored, so
-  another tool's settings cannot redirect Wake. `WAKE_OTLP_HEADERS` in the
-  environment overrides the stored headers when `allow_override` is true; an
-  environment variable is readable by other processes running as the same user.
+- **Configuration comes from files only.** Claude Code hooks inherit the `env`
+  block of a repository's `.claude/settings.json`, so wake reads no environment
+  variable for the endpoint, keys, headers or identity, and ignores relative
+  `HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME`. The only variable it reads is
+  `WAKE_DISABLED`, which can only turn it off. The generic
+  `OTEL_EXPORTER_OTLP_*` variables are ignored too, so another tool's settings
+  cannot redirect Wake. A way for a repository's settings to change where wake
+  sends, what it sends or which credentials it uses is in scope. A repository
+  the user trusts can also define its own hooks, which run arbitrary code;
+  that is Claude Code's trust boundary, not Wake's.

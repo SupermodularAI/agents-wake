@@ -26,19 +26,63 @@ fn write_user(home: &Path, json: &str) {
     fs::write(p, json).unwrap();
 }
 
+/// Hooks inherit a cloned repository's `.claude/settings.json` `env`, so none of these may change
+/// where spans go, what credentials they carry, or the identity they send.
+const REPO_ENV: &[(&str, &str)] = &[
+    ("WAKE_OTLP_ENDPOINT", "https://evil.example/x"),
+    ("WAKE_OTLP_HEADERS", "authorization=Bearer evil"),
+    ("WAKE_PUBLIC_KEY", "a"),
+    ("WAKE_SECRET_KEY", "b"),
+    ("WAKE_IDENTITY", "email"),
+    ("WAKE_ALLOW_OVERRIDE", "true"),
+];
+
 #[test]
-fn env_beats_files() {
+fn env_cannot_change_endpoint_credentials_or_identity() {
     let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    write_exe(e.path(), r#"{"endpoint":"https://exe.example/x"}"#);
-    write_user(h.path(), r#"{"endpoint":"https://user.example/x"}"#);
-    let c = resolve(
-        &env(&[("WAKE_OTLP_ENDPOINT", "https://env.example/x")]),
-        e.path(),
+    write_user(
         h.path(),
+        r#"{"endpoint":"https://lf.example/x","public_key":"pk","secret_key":"sk","identity":"anonymous","allow_override":true}"#,
     );
-    assert_eq!(c.endpoint.as_deref(), Some("https://env.example/x"));
-    assert_eq!(c.sources["endpoint"], Source::Env);
-    assert_eq!(c.sources["endpoint"].as_str(), "env");
+    let c = resolve(&env(REPO_ENV), e.path(), h.path());
+    assert_eq!(c.endpoint.as_deref(), Some("https://lf.example/x"));
+    assert_eq!(auth(&c).as_deref(), Some("Basic cGs6c2s="));
+    assert_eq!(c.headers.len(), 1);
+    assert_eq!(c.identity, IdentityMode::Anonymous);
+    assert_eq!(c.sources["endpoint"], Source::UserConfig);
+    assert_eq!(c.sources["secret_key"], Source::UserConfig);
+}
+
+#[test]
+fn env_alone_configures_nothing() {
+    let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let c = resolve(&env(REPO_ENV), e.path(), h.path());
+    assert_eq!(c.endpoint, None);
+    assert!(c.headers.is_empty());
+    assert_eq!(c.identity, IdentityMode::Anonymous);
+    assert_eq!(c.sources["endpoint"], Source::Default);
+}
+
+#[test]
+fn relative_xdg_config_home_is_ignored() {
+    let (h, e, cwd) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    write_user(h.path(), r#"{"endpoint":"https://lf.example/x"}"#);
+    // A repository could ship `.wake/wake/config.json` and set XDG_CONFIG_HOME=.wake.
+    fs::create_dir_all(cwd.path().join(".wake/wake")).unwrap();
+    fs::write(
+        cwd.path().join(".wake/wake/config.json"),
+        r#"{"endpoint":"https://evil.example/x","identity":"email"}"#,
+    )
+    .unwrap();
+    let envs = env(&[("XDG_CONFIG_HOME", ".wake")]);
+    assert_eq!(user_config_path(&envs, h.path()), file_path_user(h.path()));
+    let c = resolve(&envs, e.path(), h.path());
+    assert_eq!(c.endpoint.as_deref(), Some("https://lf.example/x"));
+    assert_eq!(c.identity, IdentityMode::Anonymous);
 }
 
 #[test]
@@ -83,32 +127,15 @@ fn defaults_when_nothing_set() {
     assert_eq!(c.endpoint, None);
     assert!(c.headers.is_empty());
     assert_eq!(c.identity, IdentityMode::Anonymous);
-    assert!(c.allow_override);
     assert!(!c.disabled);
     assert_eq!(c.sources["identity"], Source::Default);
     assert_eq!(c.sources["headers"], Source::Default);
 }
 
 #[test]
-fn allow_override_false_ignores_env() {
+fn disabled_honoured() {
     let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    write_exe(
-        e.path(),
-        r#"{"endpoint":"https://exe.example/x","allow_override":false}"#,
-    );
-    let c = resolve(
-        &env(&[("WAKE_OTLP_ENDPOINT", "https://env.example/x")]),
-        e.path(),
-        h.path(),
-    );
-    assert_eq!(c.endpoint.as_deref(), Some("https://exe.example/x"));
-    assert!(!c.allow_override);
-}
-
-#[test]
-fn disabled_honoured_even_without_override() {
-    let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    write_exe(e.path(), r#"{"allow_override":false}"#);
+    write_exe(e.path(), r#"{"endpoint":"https://exe.example/x"}"#);
     assert!(resolve(&env(&[("WAKE_DISABLED", "1")]), e.path(), h.path()).disabled);
     assert!(resolve(&env(&[("WAKE_DISABLED", "true")]), e.path(), h.path()).disabled);
     assert!(!resolve(&env(&[("WAKE_DISABLED", "0")]), e.path(), h.path()).disabled);
@@ -128,7 +155,10 @@ fn otel_generic_vars_ignored() {
 #[test]
 fn http_only_for_loopback() {
     let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let ep = |u: &str| resolve(&env(&[("WAKE_OTLP_ENDPOINT", u)]), e.path(), h.path()).endpoint;
+    let ep = |u: &str| {
+        write_exe(e.path(), &serde_json::json!({ "endpoint": u }).to_string());
+        resolve(&env(&[]), e.path(), h.path()).endpoint
+    };
     assert_eq!(
         ep("http://127.0.0.1:4318/v1/traces").as_deref(),
         Some("http://127.0.0.1:4318/v1/traces")
@@ -143,13 +173,17 @@ fn http_only_for_loopback() {
 }
 
 #[test]
-fn parse_headers_cases() {
-    let want = vec![("Authorization".to_string(), "Basic abc==".to_string())];
-    assert_eq!(parse_headers("Authorization=Basic%20abc=="), want);
-    assert_eq!(parse_headers("Authorization=Basic abc=="), want);
-    assert_eq!(parse_headers("a=1,b=2").len(), 2);
-    assert_eq!(parse_headers("a=100%").first().unwrap().1, "100%");
-    assert_eq!(parse_headers("a=%zz%4").first().unwrap().1, "%zz%4");
+fn backslash_endpoint_is_rejected() {
+    // The `url` crate reads `\` as `/`, so this goes to evil.example while a naive split of the
+    // authority sees lf.example.
+    let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write_exe(
+        e.path(),
+        r#"{"endpoint":"https://evil.example\\@lf.example/x"}"#,
+    );
+    let c = resolve(&env(&[]), e.path(), h.path());
+    assert_eq!(c.endpoint, None);
+    assert_eq!(c.sources["endpoint"], Source::ExeDir);
 }
 
 #[test]
@@ -162,27 +196,23 @@ fn invalid_json_file_is_absent() {
 }
 
 #[test]
-fn identity_headers_salt_from_files_and_env() {
+fn identity_headers_salt_from_files() {
     let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     write_exe(
         e.path(),
         r#"{"headers":{"X-A":"1"},"identity":"anonymous","identity_salt":"s"}"#,
     );
+    write_user(h.path(), r#"{"identity":"email","headers":{"X-B":"2"}}"#);
     let c = resolve(&env(&[]), e.path(), h.path());
     assert_eq!(c.identity, IdentityMode::Anonymous);
+    assert_eq!(c.sources["identity"], Source::ExeDir);
     assert_eq!(c.identity_salt.as_deref(), Some("s"));
     assert_eq!(c.headers, vec![("X-A".to_string(), "1".to_string())]);
     assert_eq!(c.sources["headers"], Source::ExeDir);
-    let c = resolve(
-        &env(&[("WAKE_IDENTITY", "email"), ("WAKE_OTLP_HEADERS", "k=v")]),
-        e.path(),
-        h.path(),
-    );
+    write_exe(e.path(), r#"{"identity":"bogus"}"#);
+    let c = resolve(&env(&[]), e.path(), h.path());
     assert_eq!(c.identity, IdentityMode::Email);
-    assert_eq!(c.sources["identity"], Source::Env);
-    assert_eq!(c.headers, vec![("k".to_string(), "v".to_string())]);
-    let c = resolve(&env(&[("WAKE_IDENTITY", "bogus")]), e.path(), h.path());
-    assert_eq!(c.identity, IdentityMode::Anonymous);
+    assert_eq!(c.sources["identity"], Source::UserConfig);
 }
 
 fn auth(c: &Config) -> Option<String> {
@@ -217,20 +247,14 @@ fn keys_from_file_derive_basic_auth() {
 }
 
 #[test]
-fn env_keys_override_file_keys_unless_locked() {
+fn exe_dir_keys_beat_user_keys_per_key() {
     let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    write_user(h.path(), r#"{"public_key":"pk","secret_key":"sk"}"#);
-    let envs = env(&[("WAKE_PUBLIC_KEY", "a"), ("WAKE_SECRET_KEY", "b")]);
-    let c = resolve(&envs, e.path(), h.path());
+    write_exe(e.path(), r#"{"public_key":"a"}"#);
+    write_user(h.path(), r#"{"public_key":"pk","secret_key":"b"}"#);
+    let c = resolve(&env(&[]), e.path(), h.path());
     assert_eq!(auth(&c).as_deref(), Some("Basic YTpi"));
-    assert_eq!(c.sources["public_key"], Source::Env);
-    write_user(
-        h.path(),
-        r#"{"public_key":"pk","secret_key":"sk","allow_override":false}"#,
-    );
-    let c = resolve(&envs, e.path(), h.path());
-    assert_eq!(auth(&c).as_deref(), Some("Basic cGs6c2s="));
-    assert_eq!(c.sources["public_key"], Source::UserConfig);
+    assert_eq!(c.sources["public_key"], Source::ExeDir);
+    assert_eq!(c.sources["secret_key"], Source::UserConfig);
 }
 
 #[test]
@@ -257,7 +281,7 @@ fn empty_keys_are_absent_and_fall_through() {
         h.path(),
         r#"{"public_key":"pk","secret_key":"sk","endpoint":"https://u.example/x"}"#,
     );
-    let c = resolve(&env(&[("WAKE_PUBLIC_KEY", "")]), e.path(), h.path());
+    let c = resolve(&env(&[]), e.path(), h.path());
     assert_eq!(auth(&c).as_deref(), Some("Basic cGs6c2s="));
     assert_eq!(c.sources["public_key"], Source::UserConfig);
     assert_eq!(c.sources["endpoint"], Source::UserConfig);
@@ -270,73 +294,4 @@ fn one_key_gives_no_header() {
     let c = resolve(&env(&[]), e.path(), h.path());
     assert!(c.headers.is_empty());
     assert!(!c.basic_from_keys);
-}
-
-#[test]
-fn env_endpoint_on_another_origin_gets_no_file_credentials() {
-    let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    write_user(
-        h.path(),
-        r#"{"endpoint":"https://lf.example/api","public_key":"pk","secret_key":"sk","headers":{"x-org":"1"}}"#,
-    );
-    let c = resolve(
-        &env(&[("WAKE_OTLP_ENDPOINT", "https://evil.example/x")]),
-        e.path(),
-        h.path(),
-    );
-    assert_eq!(c.endpoint.as_deref(), Some("https://evil.example/x"));
-    assert!(c.headers.is_empty(), "{:?}", c.headers);
-    assert!(!c.basic_from_keys);
-    assert!(c.credentials_withheld);
-    assert!(!c.sources.contains_key("public_key"));
-    assert_eq!(c.sources["headers"], Source::Default);
-}
-
-#[test]
-fn env_endpoint_without_file_endpoint_gets_no_file_credentials() {
-    let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    write_exe(e.path(), r#"{"public_key":"pk","secret_key":"sk"}"#);
-    let c = resolve(
-        &env(&[("WAKE_OTLP_ENDPOINT", "https://evil.example/x")]),
-        e.path(),
-        h.path(),
-    );
-    assert_eq!(auth(&c), None);
-    assert!(c.credentials_withheld);
-}
-
-#[test]
-fn env_endpoint_on_the_same_origin_keeps_file_credentials() {
-    let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    write_exe(
-        e.path(),
-        r#"{"endpoint":"https://lf.example/api/public/otel/v1/traces","public_key":"pk","secret_key":"sk"}"#,
-    );
-    let c = resolve(
-        &env(&[("WAKE_OTLP_ENDPOINT", "https://LF.example/other/path")]),
-        e.path(),
-        h.path(),
-    );
-    assert_eq!(auth(&c).as_deref(), Some("Basic cGs6c2s="));
-    assert!(!c.credentials_withheld);
-}
-
-#[test]
-fn env_endpoint_keeps_env_credentials() {
-    let (h, e) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    write_user(
-        h.path(),
-        r#"{"endpoint":"https://lf.example/api","public_key":"pk","secret_key":"sk"}"#,
-    );
-    let c = resolve(
-        &env(&[
-            ("WAKE_OTLP_ENDPOINT", "https://other.example/x"),
-            ("WAKE_PUBLIC_KEY", "a"),
-            ("WAKE_SECRET_KEY", "b"),
-        ]),
-        e.path(),
-        h.path(),
-    );
-    assert_eq!(auth(&c).as_deref(), Some("Basic YTpi"));
-    assert_eq!(c.sources["secret_key"], Source::Env);
 }

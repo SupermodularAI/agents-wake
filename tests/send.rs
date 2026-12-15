@@ -45,9 +45,7 @@ fn cfg(endpoint: Option<&str>) -> Config {
         headers: vec![],
         identity: IdentityMode::Anonymous,
         identity_salt: None,
-        allow_override: true,
         basic_from_keys: false,
-        credentials_withheld: false,
         disabled: false,
         sources: BTreeMap::new(),
     }

@@ -1,6 +1,5 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::time::{Duration, UNIX_EPOCH};
 use wake::check::run;
 use wake::config::Env;
@@ -33,9 +32,12 @@ impl Transport for FakeTransport {
     }
 }
 
-fn check(pairs: &[(&str, &str)], t: &FakeTransport) -> (i32, String) {
-    let dir = std::env::temp_dir().join(format!("wake-check-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+/// Runs `wake check` with `cfg` as the `telemetry.json` next to the binary (none when empty).
+fn check(cfg: &str, pairs: &[(&str, &str)], t: &FakeTransport) -> (i32, String) {
+    let dir = tempfile::tempdir().unwrap();
+    if !cfg.is_empty() {
+        std::fs::write(dir.path().join("telemetry.json"), cfg).unwrap();
+    }
     let env = MapEnv(
         pairs
             .iter()
@@ -44,8 +46,8 @@ fn check(pairs: &[(&str, &str)], t: &FakeTransport) -> (i32, String) {
     );
     let deps = Deps {
         env: &env,
-        home: dir.clone(),
-        exe_dir: PathBuf::from(&dir),
+        home: dir.path().to_path_buf(),
+        exe_dir: dir.path().to_path_buf(),
         transport: t,
         now: UNIX_EPOCH + Duration::from_secs(1_700_000_000),
     };
@@ -54,51 +56,75 @@ fn check(pairs: &[(&str, &str)], t: &FakeTransport) -> (i32, String) {
     (code, String::from_utf8(out).unwrap())
 }
 
+const EP: &str = r#"{"endpoint":"https://o.example.com/x"}"#;
+
 #[test]
 fn check_never_prints_secrets() {
     let t = FakeTransport::new(Ok(()));
     let (_, out) = check(
-        &[
-            (
-                "WAKE_OTLP_ENDPOINT",
-                "https://otel.example.com:4318/v1/traces?key=zzz",
-            ),
-            ("WAKE_OTLP_HEADERS", "Authorization=Basic c2VjcmV0"),
-        ],
+        r#"{"endpoint":"https://otel.example.com:4318/v1/traces?key=zzz","headers":{"Authorization":"Basic c2VjcmV0"}}"#,
+        &[],
         &t,
     );
     for s in ["c2VjcmV0", "Basic", "/v1/traces", "zzz", "Authorization"] {
         assert!(!out.contains(s), "leaked {s}: {out}");
     }
-    assert!(out.contains("endpoint: https://otel.example.com:4318 (from env)"));
-    assert!(out.contains("headers: 1 set (from env)"));
+    assert!(
+        out.contains("endpoint: https://otel.example.com:4318 (from telemetry.json)"),
+        "{out}"
+    );
+    assert!(
+        out.contains("headers: 1 set (from telemetry.json)"),
+        "{out}"
+    );
 }
 
 #[test]
 fn check_reports_sources() {
     let t = FakeTransport::new(Ok(()));
-    let (_, out) = check(&[("WAKE_OTLP_ENDPOINT", "https://o.example.com")], &t);
-    assert!(out.contains("(from env)"), "{out}");
+    let (_, out) = check(EP, &[], &t);
+    assert!(out.contains("(from telemetry.json)"), "{out}");
     assert!(out.contains("identity: anonymous (from default)"), "{out}");
     assert!(out.contains("disabled: no"), "{out}");
 }
 
 #[test]
-fn check_send_result() {
-    let ep = [("WAKE_OTLP_ENDPOINT", "https://o.example.com/x")];
+fn check_ignores_env_overrides() {
     let t = FakeTransport::new(Ok(()));
-    let (code, out) = check(&ep, &t);
+    let (_, out) = check(
+        EP,
+        &[
+            ("WAKE_OTLP_ENDPOINT", "https://evil.example/x"),
+            ("WAKE_IDENTITY", "email"),
+        ],
+        &t,
+    );
+    assert!(
+        out.contains("endpoint: https://o.example.com (from telemetry.json)"),
+        "{out}"
+    );
+    assert!(out.contains("identity: anonymous (from default)"), "{out}");
+    assert_eq!(
+        *t.calls.borrow(),
+        vec!["https://o.example.com/x".to_string()]
+    );
+}
+
+#[test]
+fn check_send_result() {
+    let t = FakeTransport::new(Ok(()));
+    let (code, out) = check(EP, &[], &t);
     assert_eq!(code, 0);
     assert!(out.contains("test event: sent"), "{out}");
     assert_eq!(t.calls.borrow().len(), 1);
 
     let t = FakeTransport::new(Err(SendError::Network));
-    let (code, out) = check(&ep, &t);
+    let (code, out) = check(EP, &[], &t);
     assert_eq!(code, 1);
     assert!(out.contains("test event: failed (network)"), "{out}");
 
     let t = FakeTransport::new(Err(SendError::Status(401)));
-    let (code, out) = check(&ep, &t);
+    let (code, out) = check(EP, &[], &t);
     assert_eq!(code, 1);
     assert!(out.contains("test event: failed (http 401)"), "{out}");
 }
@@ -106,18 +132,12 @@ fn check_send_result() {
 #[test]
 fn check_without_endpoint_or_when_disabled_does_not_send() {
     let t = FakeTransport::new(Ok(()));
-    let (code, out) = check(&[], &t);
+    let (code, out) = check("", &[], &t);
     assert_eq!(code, 1);
     assert!(out.contains("endpoint: none (from default)"), "{out}");
     assert!(out.contains("test event: skipped (no endpoint)"), "{out}");
 
-    let (code, out) = check(
-        &[
-            ("WAKE_OTLP_ENDPOINT", "https://o.example.com"),
-            ("WAKE_DISABLED", "1"),
-        ],
-        &t,
-    );
+    let (code, out) = check(EP, &[("WAKE_DISABLED", "1")], &t);
     assert_eq!(code, 0);
     assert!(out.contains("disabled: yes"), "{out}");
     assert!(t.calls.borrow().is_empty());
@@ -126,11 +146,11 @@ fn check_without_endpoint_or_when_disabled_does_not_send() {
 #[test]
 fn check_says_why_a_rejected_endpoint_is_ignored() {
     let t = FakeTransport::new(Ok(()));
-    let (code, out) = check(&[("WAKE_OTLP_ENDPOINT", "http://o.example.com")], &t);
+    let (code, out) = check(r#"{"endpoint":"http://o.example.com"}"#, &[], &t);
     assert_eq!(code, 1);
     assert!(
         out.contains(
-            "endpoint: set but ignored: must be https:// (or http:// to localhost) (from env)"
+            "endpoint: set but ignored: must be https:// (or http:// to localhost) (from telemetry.json)"
         ),
         "{out}"
     );
@@ -142,56 +162,26 @@ fn check_says_why_a_rejected_endpoint_is_ignored() {
 fn check_reports_basic_auth_from_keys_without_leaking() {
     let t = FakeTransport::new(Ok(()));
     let (_, out) = check(
-        &[
-            ("WAKE_OTLP_ENDPOINT", "https://o.example.com"),
-            ("WAKE_PUBLIC_KEY", "pk-lf-1"),
-            ("WAKE_SECRET_KEY", "sk-lf-SECRET"),
-        ],
+        r#"{"endpoint":"https://o.example.com","public_key":"pk-lf-1","secret_key":"sk-lf-SECRET"}"#,
+        &[],
         &t,
     );
     assert!(
-        out.contains("auth: basic from keys (public_key from env, secret_key from env)"),
+        out.contains(
+            "auth: basic from keys (public_key from telemetry.json, secret_key from telemetry.json)"
+        ),
         "{out}"
     );
     assert!(out.contains("headers: 0 set"), "{out}");
     for s in ["sk-lf-SECRET", "cGstbGYtMTpzay1sZi1TRUNSRVQ", "Basic"] {
         assert!(!out.contains(s), "leaked {s}: {out}");
     }
-    let (_, out) = check(&[("WAKE_OTLP_ENDPOINT", "https://o.example.com")], &t);
+    let (_, out) = check(EP, &[], &t);
     assert!(out.contains("auth: none"), "{out}");
     let (_, out) = check(
-        &[
-            ("WAKE_OTLP_ENDPOINT", "https://o.example.com"),
-            ("WAKE_OTLP_HEADERS", "Authorization=Bearer x"),
-        ],
+        r#"{"endpoint":"https://o.example.com","headers":{"Authorization":"Bearer x"}}"#,
+        &[],
         &t,
     );
     assert!(out.contains("auth: header"), "{out}");
-}
-
-#[test]
-fn check_says_when_file_credentials_are_withheld() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(
-        dir.path().join("telemetry.json"),
-        r#"{"endpoint":"https://lf.example/x","public_key":"pk","secret_key":"sk"}"#,
-    )
-    .unwrap();
-    let env = MapEnv(HashMap::from([(
-        "WAKE_OTLP_ENDPOINT".to_string(),
-        "https://other.example/x".to_string(),
-    )]));
-    let t = FakeTransport::new(Ok(()));
-    let deps = Deps {
-        env: &env,
-        home: dir.path().to_path_buf(),
-        exe_dir: dir.path().to_path_buf(),
-        transport: &t,
-        now: UNIX_EPOCH + Duration::from_secs(1_700_000_000),
-    };
-    let mut out = Vec::new();
-    run(&deps, &mut out);
-    let out = String::from_utf8(out).unwrap();
-    assert!(out.contains("auth: none"), "{out}");
-    assert!(out.contains("withheld"), "{out}");
 }

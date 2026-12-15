@@ -15,14 +15,15 @@ called out under Changed.
   hooks call (`wake emit`, always exit 0, no output) and that sends skill, subagent, MCP tool and command
   usage as OTLP spans, with tokens and model as `gen_ai.*` so Langfuse prices them. Nothing is read from
   other harnesses yet, and `scan`, `doctor`, `report` and the project consent table are gone. Breaking.
-- Configuration is `WAKE_OTLP_ENDPOINT`, `WAKE_OTLP_HEADERS`, `WAKE_IDENTITY` and `WAKE_DISABLED`, a
-  `telemetry.json` next to the binary, or `~/.config/wake/config.json`. `OTEL_EXPORTER_OTLP_*` are ignored.
-- Keys and headers from `telemetry.json` or `config.json` are sent only to the endpoint origin those files
-  set. A `WAKE_OTLP_ENDPOINT` on another origin, which a cloned repository's `.claude/settings.json` can set,
-  gets no file credentials.
+- Configuration is a file only: a `telemetry.json` next to the binary, then `~/.config/wake/config.json`.
+  `wake install` writes the second one and its flags set each value. No environment variable sets the
+  endpoint, keys, headers or identity, because Claude Code hooks inherit a cloned repository's
+  `.claude/settings.json` `env`; `WAKE_DISABLED` is the only variable, and it can only turn wake off.
+  Relative `HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` are ignored, and an endpoint containing `\` is
+  rejected. `OTEL_EXPORTER_OTLP_*` are ignored.
 - Identity is `anonymous` by default, so spans carry a salted hash of the user's email, not the email.
-  `wake install` creates a random `identity_salt` when there is none. Set `identity: email` or
-  `WAKE_IDENTITY=email` to send the email.
+  `wake install` creates a random `identity_salt` when there is none. Set `identity: email`
+  (`wake install --identity email`) to send the email.
 
 ### Added
 

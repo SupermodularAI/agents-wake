@@ -9,11 +9,19 @@ use wake::send::UreqTransport;
 const USAGE: &str = "usage: wake <emit <hook> | check | install | uninstall | --version>";
 const INSTALL_USAGE: &str = "usage: wake install [--harness claude-code] [--endpoint URL] [--public-key K] [--secret-key K] [--header K=V]... [--identity email|anonymous]\n       wake uninstall [--harness claude-code] [--purge]";
 
+/// `$HOME`, when set to an absolute path. A relative one would resolve inside whatever directory the
+/// hook runs in, which a cloned repository controls.
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|h| h.is_absolute())
+}
+
 /// `wake emit <hook>`: read the payload, then handle it. Never prints, never fails.
 fn emit(hook: &str) {
     let mut stdin = Vec::new();
     let _ = std::io::stdin().read_to_end(&mut stdin);
-    let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) else {
+    let Some(home) = home() else {
         return;
     };
     let Some(exe_dir) = std::env::current_exe()
@@ -24,7 +32,7 @@ fn emit(hook: &str) {
     };
     let deps = Deps {
         env: &ProcessEnv,
-        home: PathBuf::from(home),
+        home,
         exe_dir,
         transport: &UreqTransport,
         now: SystemTime::now(),
@@ -34,16 +42,15 @@ fn emit(hook: &str) {
 
 /// `wake check`: print the resolved config and send a test event; returns the exit code.
 fn check() -> u8 {
-    let (Some(home), Ok(exe)) = (
-        std::env::var_os("HOME").filter(|h| !h.is_empty()),
-        std::env::current_exe(),
-    ) else {
-        eprintln!("wake check: cannot resolve HOME or the executable path");
+    let (Some(home), Ok(exe)) = (home(), std::env::current_exe()) else {
+        eprintln!(
+            "wake check: cannot resolve HOME (it must be an absolute path) or the executable path"
+        );
         return 1;
     };
     let deps = Deps {
         env: &ProcessEnv,
-        home: PathBuf::from(home),
+        home,
         exe_dir: exe.parent().map(PathBuf::from).unwrap_or_default(),
         transport: &UreqTransport,
         now: SystemTime::now(),
@@ -122,8 +129,8 @@ fn install_cmd(args: &[String], uninstall: bool) -> u8 {
             return 2;
         }
     };
-    let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) else {
-        eprintln!("wake {name}: HOME is not set");
+    let Some(home) = home() else {
+        eprintln!("wake {name}: HOME is not set to an absolute path");
         return 2;
     };
     let exe = match std::env::current_exe().and_then(|p| p.canonicalize()) {
@@ -133,7 +140,6 @@ fn install_cmd(args: &[String], uninstall: bool) -> u8 {
             return 2;
         }
     };
-    let home = PathBuf::from(home);
     let result = if uninstall {
         wake::install::uninstall(&ProcessEnv, &home, &exe, flags.purge)
     } else {

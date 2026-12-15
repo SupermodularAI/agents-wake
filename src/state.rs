@@ -72,11 +72,11 @@ pub struct SessionState {
 const STALE_AFTER: Duration = Duration::from_secs(30 * 60);
 const GC_AFTER: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 
-/// `$XDG_STATE_HOME/wake` when set and non-empty, else `home/.local/state/wake`.
+/// `$XDG_STATE_HOME/wake` when set to an absolute path, else `home/.local/state/wake`.
 pub fn state_dir(env: &dyn Env, home: &Path) -> PathBuf {
-    match env.var("XDG_STATE_HOME") {
-        Some(x) if !x.is_empty() => PathBuf::from(x).join("wake"),
-        _ => home.join(".local/state/wake"),
+    match crate::config::xdg_dir(env, "XDG_STATE_HOME") {
+        Some(x) => x.join("wake"),
+        None => home.join(".local/state/wake"),
     }
 }
 

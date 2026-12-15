@@ -358,7 +358,8 @@ fn config_keeps_existing_keys_not_given() {
     assert_eq!(cfg["headers"]["X-New"], "2");
     assert_eq!(cfg["identity"], "anonymous");
     assert_eq!(cfg["identity_salt"], "s");
-    assert_eq!(cfg["allow_override"], false);
+    // A pre-1.0 setting that nothing reads any more.
+    assert!(cfg.get("allow_override").is_none(), "{cfg}");
 }
 
 #[test]
@@ -628,14 +629,13 @@ fn uninstall_restores_bytes_ascii_escaped() {
     );
 }
 
-const TEMPLATE_ORDER: [&str; 7] = [
+const TEMPLATE_ORDER: [&str; 6] = [
     "endpoint",
     "public_key",
     "secret_key",
     "headers",
     "identity",
     "identity_salt",
-    "allow_override",
 ];
 
 #[test]
@@ -657,7 +657,7 @@ fn fresh_install_writes_the_full_template_in_order() {
     );
     assert_eq!(
         text,
-        format!("{{\n  \"endpoint\": \"\",\n  \"public_key\": \"\",\n  \"secret_key\": \"\",\n  \"headers\": {{}},\n  \"identity\": \"anonymous\",\n  \"identity_salt\": \"{salt}\",\n  \"allow_override\": true\n}}\n")
+        format!("{{\n  \"endpoint\": \"\",\n  \"public_key\": \"\",\n  \"secret_key\": \"\",\n  \"headers\": {{}},\n  \"identity\": \"anonymous\",\n  \"identity_salt\": \"{salt}\"\n}}\n")
     );
     let keys: Vec<&String> = cfg.as_object().unwrap().keys().collect();
     assert_eq!(keys, TEMPLATE_ORDER);
@@ -713,11 +713,11 @@ fn reinstall_keeps_non_empty_values_and_unknown_keys() {
     assert_eq!(cfg["secret_key"], "sk-old");
     assert_eq!(cfg["identity"], "anonymous");
     assert_eq!(cfg["identity_salt"], "s");
-    assert_eq!(cfg["allow_override"], true);
+    assert!(cfg.get("allow_override").is_none(), "{cfg}");
     assert_eq!(cfg["extra"]["a"], 1);
     let keys: Vec<&String> = cfg.as_object().unwrap().keys().collect();
-    assert_eq!(keys[..7], TEMPLATE_ORDER);
-    assert_eq!(keys[7], "extra");
+    assert_eq!(keys[..6], TEMPLATE_ORDER);
+    assert_eq!(keys[6], "extra");
 }
 
 #[test]

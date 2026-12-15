@@ -121,6 +121,17 @@ impl H {
         Self::with_env(HashMap::new())
     }
 
+    /// Like `new`, with `"identity":"email"` in the `telemetry.json`.
+    fn email() -> H {
+        let h = Self::new();
+        fs::write(
+            h.exe_dir.join("telemetry.json"),
+            format!(r#"{{"endpoint":"{ENDPOINT}","identity":"email"}}"#),
+        )
+        .unwrap();
+        h
+    }
+
     fn with_env(env: HashMap<String, String>) -> H {
         let d = tempfile::tempdir().unwrap();
         let home = d.path().join("home");
@@ -216,7 +227,7 @@ fn append(dst: &Path, fixture_name: &str) {
 
 #[test]
 fn stop_then_end_sends_expected_spans() {
-    let h = H::with_env(HashMap::from([("WAKE_IDENTITY".into(), "email".into())]));
+    let h = H::email();
     let t = FakeTransport::default();
     let tr = h.transcript("skills_multiturn", "s-multi");
     h.run(&t, "session-start", "s-multi", &tr, Some("startup"));
@@ -717,15 +728,22 @@ fn empty_subagent_transcript_keeps_derived_usage() {
 
 // ---- tests that spawn the real binary ----
 
+/// Runs the real binary. Its own directory has no `telemetry.json`, so the config comes from the user
+/// config file written here.
 fn spawn_emit(home: &Path, path_env: &str, hook: &str, payload: &[u8]) -> std::process::Output {
     let _serial = serial();
+    let cfg = home.join(".config/wake/config.json");
+    fs::create_dir_all(cfg.parent().unwrap()).unwrap();
+    fs::write(
+        &cfg,
+        format!(r#"{{"endpoint":"{ENDPOINT}","identity":"email"}}"#),
+    )
+    .unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_wake"))
         .args(["emit", hook])
         .env_clear()
         .env("HOME", home)
         .env("PATH", path_env)
-        .env("WAKE_OTLP_ENDPOINT", ENDPOINT)
-        .env("WAKE_IDENTITY", "email")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

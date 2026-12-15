@@ -57,8 +57,10 @@ release, verifies its SHA-256 against `checksums.txt`, and puts it in `~/.local/
 (`SessionStart`, `Stop`, `SessionEnd`) to `~/.claude/settings.json`. At a terminal it asks for the endpoint,
 public key and secret key, and reads the secret with echo off. In a script, pass `--endpoint URL` and
 `--public-key K` and put the secret in `WAKE_SECRET_KEY`, or fill them in by hand afterwards (see
-Configuration). `--secret-key K` also works, but it leaves the secret in your shell history and in `ps` output. It never overwrites a value you already set, and it refuses to touch a
-`settings.json` that is not plain JSON. Re-run it any time.
+Configuration). `--secret-key K` also works, but it leaves the secret in your shell history and in `ps` output. It
+only prompts for values that are not set yet, keeps every value you do not pass a flag for, and refuses to
+touch a `settings.json` that is not plain JSON. Re-run it any time; to change a value, re-run it with that
+flag (for example `wake install --endpoint URL`).
 
 ### Organisation path (APM)
 
@@ -69,7 +71,8 @@ An organisation copies [`package/`](package/README.md) into its own private repo
 apm install <package>@<marketplace> --target claude -g
 ```
 
-Developers on this path configure their machine with the environment variables below only.
+On this path the organisation's `telemetry.json` decides the endpoint, keys and identity. A developer can turn
+wake off with `WAKE_DISABLED`, and nothing else; to send to your own backend, use the open-source path instead.
 
 ## Check it works
 
@@ -83,15 +86,8 @@ sends one test event. It exits 0 if the event was delivered. A Langfuse setup wa
 
 ## Configuration
 
-| Variable | Effect |
-| --- | --- |
-| `WAKE_OTLP_ENDPOINT` | OTLP/HTTP traces URL. Must be `https://`, or `http://` for localhost |
-| `WAKE_PUBLIC_KEY`, `WAKE_SECRET_KEY` | Key pair; wake sends `Authorization: Basic base64(public_key:secret_key)` |
-| `WAKE_OTLP_HEADERS` | Other headers as `k=v,k2=v2` (values may be percent-encoded) |
-| `WAKE_IDENTITY` | `anonymous` (default) or `email` |
-| `WAKE_DISABLED` | `1` or `true`: send nothing |
-
-`wake install` writes this file, and you only fill in the endpoint and the two keys:
+Wake is configured by a file only. `wake install` writes it (the flags above set each value), and you only
+fill in the endpoint and the two keys:
 
 ```json
 {
@@ -100,31 +96,36 @@ sends one test event. It exits 0 if the event was delivered. A Langfuse setup wa
   "secret_key": "sk-lf-...",
   "headers": {},
   "identity": "anonymous",
-  "identity_salt": "<random, created by wake install>",
-  "allow_override": true
+  "identity_salt": "<random, created by wake install>"
 }
 ```
 
 Wake builds the Basic auth header from the two keys. `headers` is for other backends, and an `Authorization`
 header set there wins over the keys. Empty strings count as unset.
 
-Resolution order, per setting: these variables, then `telemetry.json` next to the binary, then
-`~/.config/wake/config.json` (`$XDG_CONFIG_HOME/wake/config.json` when `XDG_CONFIG_HOME` is set). A
-config file with `"allow_override": false` ignores every variable except `WAKE_DISABLED`, which is always
-honoured.
+| Field | Effect |
+| --- | --- |
+| `endpoint` | OTLP/HTTP traces URL. Must be `https://`, or `http://` for localhost |
+| `public_key`, `secret_key` | Key pair; wake sends `Authorization: Basic base64(public_key:secret_key)` |
+| `headers` | Other headers, as an object |
+| `identity` | `anonymous` (default) or `email` |
+| `identity_salt` | Salt for the anonymous hash (below) |
 
-Keys and headers from a config file go only to the origin (scheme, host and port) that the config files set
-as the endpoint. Claude Code hooks inherit the `env` block of a repository's `.claude/settings.json`, so a
-cloned repository can set `WAKE_OTLP_ENDPOINT`. If that endpoint has another origin, wake sends it no file
-credentials, and `wake check` says so. To send to another host, set the keys or headers in the environment
-too.
+Resolution order, per setting: `telemetry.json` next to the binary, then `~/.config/wake/config.json`
+(`$XDG_CONFIG_HOME/wake/config.json` when `XDG_CONFIG_HOME` is an absolute path).
+
+There are no environment variables for these settings, on purpose. Claude Code hooks inherit the `env` block
+of a repository's `.claude/settings.json`, so a variable would let any cloned repository send your telemetry
+to its own server or turn on email identity. For the same reason wake ignores `HOME`, `XDG_CONFIG_HOME` and
+`XDG_STATE_HOME` when they are relative paths. The one variable wake reads is `WAKE_DISABLED` (below), which
+can only turn it off.
 
 Identity is anonymous by default: `wake.user.hash` is HMAC-SHA256 of your email with the `identity_salt`
 from the config file (there is no variable for it). `wake install` creates a random salt when there is none,
 so each machine gets its own hash. To get the same hash for a person on every machine, set a shared
 organisation secret as `identity_salt` instead; `wake install` keeps a salt you put in its config file.
 Without a salt, anonymous mode sends no user at all rather than an unsalted hash. To send the email itself,
-set `"identity": "email"` or `WAKE_IDENTITY=email`.
+set `"identity": "email"` (`wake install --identity email`).
 
 If a send fails, the event is queued in `$XDG_STATE_HOME/wake` (default `~/.local/state/wake`) and retried by
 the next `wake emit`. The queue holds at most 1,000 events or 7 days.

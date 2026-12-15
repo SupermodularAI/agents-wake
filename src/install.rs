@@ -496,15 +496,11 @@ fn apply_args(
     };
     out.insert("identity".into(), Value::String(identity));
     out.insert("identity_salt".into(), Value::String(salt));
-    out.insert(
-        "allow_override".into(),
-        old.get("allow_override")
-            .filter(|v| v.is_boolean())
-            .cloned()
-            .unwrap_or(Value::Bool(true)),
-    );
+    // `allow_override` was a pre-1.0 setting; nothing reads it now.
     for (k, v) in old {
-        out.entry(k).or_insert(v);
+        if k != "allow_override" {
+            out.entry(k).or_insert(v);
+        }
     }
     out
 }

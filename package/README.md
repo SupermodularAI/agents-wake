@@ -42,11 +42,11 @@ does not exist for anyone else.
   unknown platform or a missing binary, so a hook never fails.
 - APM copies only the directory a hook command points at, so `telemetry.json` has to live in `bin/`, next to the
   binary. The binary reads it from its own directory.
-- Developers configure their own machine with environment variables only (`WAKE_OTLP_ENDPOINT`,
-  `WAKE_PUBLIC_KEY`, `WAKE_SECRET_KEY`, `WAKE_OTLP_HEADERS`, `WAKE_IDENTITY`, `WAKE_DISABLED`). Editing the installed `telemetry.json` is unsupported:
-  the next APM update overwrites it. Set `"allow_override": false` to make the file win over those variables.
-- The keys in `telemetry.json` go only to the endpoint origin it sets. A developer who points
-  `WAKE_OTLP_ENDPOINT` at another host has to set `WAKE_PUBLIC_KEY` and `WAKE_SECRET_KEY` as well.
+- `telemetry.json` decides the endpoint, keys, headers and identity for everyone who installs the package. It
+  wins over a developer's `~/.config/wake/config.json`, and wake reads no environment variable for these
+  settings, so a cloned repository's `.claude/settings.json` cannot redirect the spans. Developers can only
+  turn wake off, with `WAKE_DISABLED=1`. Editing the installed `telemetry.json` is unsupported: the next APM
+  update overwrites it.
 - Rotating the Langfuse keys means issuing new keys and releasing a new package version.
 
 ## Uninstall
