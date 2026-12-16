@@ -9,6 +9,36 @@ called out under Changed.
 
 ## [Unreleased]
 
+### Changed
+
+- 1.0.0 is a rewrite in Rust, replacing the Go scanner and report of 0.x. Wake is now a small binary that Claude Code
+  hooks call (`wake emit`, always exit 0, no output) and that sends skill, subagent, MCP tool and command
+  usage as OTLP spans, with tokens and model as `gen_ai.*` so Langfuse prices them. Nothing is read from
+  other harnesses yet, and `scan`, `doctor`, `report` and the project consent table are gone. Breaking.
+- Configuration is a file only: a `telemetry.json` next to the binary, then `~/.config/wake/config.json`.
+  `wake install` writes the second one and its flags set each value. No environment variable sets the
+  endpoint, keys, headers or identity, because Claude Code hooks inherit a cloned repository's
+  `.claude/settings.json` `env`; `WAKE_DISABLED` is the only variable, and it can only turn wake off.
+  Relative `HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` are ignored, and an endpoint containing `\` is
+  rejected. `OTEL_EXPORTER_OTLP_*` are ignored.
+- Identity is `anonymous` by default, so spans carry a salted hash of the user's email, not the email.
+  `wake install` creates a random `identity_salt` when there is none. Set `identity: email`
+  (`wake install --identity email`) to send the email.
+
+### Added
+
+- Spans also set the Langfuse fields that dashboards can group by: `langfuse.observation.level` from the
+  outcome (`ERROR` for error, `WARNING` for interrupted, plus OTel span status error), `langfuse.version` from the
+  primitive's version, and `langfuse.trace.name` from the repository. Subagents carry
+  `gen_ai.operation.name=invoke_agent` and `gen_ai.agent.name`; MCP tools carry
+  `gen_ai.operation.name=execute_tool` and `gen_ai.tool.name`.
+- `wake install` / `wake uninstall [--purge]` manage the Claude Code hooks and the user config; `wake check`
+  prints the resolved config and sends a test event. `wake install` reads the secret key from `WAKE_SECRET_KEY`
+  when `--secret-key` is not given, so scripts need not put it on the command line.
+- GitHub Releases for macOS and Linux on arm64 and x86_64 (static musl on Linux), with `checksums.txt`,
+  and an `install.sh` that verifies them.
+- `package/`, an APM package template for organisations, and `docs/langfuse-setup.md`.
+
 ## [0.4.0] - 2026-09-15
 
 ### Added
