@@ -1,6 +1,11 @@
 # Pins are only trustworthy if something moves them. Dependabot rewrites the SHA
 # and its version comment together, so a pinned action still receives security
 # fixes. Cargo dependencies are few; weekly updates keep them reviewable.
+#
+# Groups keep the weekly run to a few PRs. A dependency joins the first group it
+# matches, so rustcrypto comes before cargo: sha2 and hmac share the digest
+# crate and must move together, and a 0.x minor bump (0.12 -> 0.13) is a
+# breaking change that should not hide among routine bumps.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -9,9 +14,18 @@ updates:
       interval: weekly
     commit-message:
       prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
     commit-message:
       prefix: deps
+    groups:
+      rustcrypto:
+        patterns: ["sha2", "hmac", "digest"]
+      cargo:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
